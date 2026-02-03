@@ -1,0 +1,82 @@
+name: Release and Jira Scope Automation
+
+on:
+  release:
+    types: [published]
+
+jobs:
+  check-e2e-tag:
+    runs-on: ubuntu-latest
+    outputs:
+      should_run: ${{ steps.check_tag.outputs.should_run }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Fetch all remote branches
+        run: git fetch --all
+
+      - name: Check if tag should trigger release
+        id: check_tag
+        shell: bash
+        run: |
+          TAG_NAME="${{ github.ref_name }}"
+          TAG_COMMIT=$(git rev-list -n 1 "$TAG_NAME")
+
+          # 1. Check if tag commit is on abrranch-core/vx.x.x-x.x.x release branch
+          if git branch -r --contains "$TAG_COMMIT" | grep -E "origin/branch-core/v[0-9]+\.[0-9]+\.[0-9]+-[0-9]+\.[0-9]+\.[0-9]+"; then
+            echo "branch_ok=true" >> $GITHUB_OUTPUT
+            echo "Tag is on a brranch-core/vx.x.x-x.x.x release branch"
+          else
+            echo "branch_ok=false" >> $GITHUB_OUTPUT
+            echo "Tag is NOT on a GAT/release branch – skipping"
+          fi
+
+          # 2. Check if the tag is a prerelease
+          if [[ "${{ github.event.release.prerelease }}" == "true" ]]; then
+            echo "prerelease_ok=true" >> $GITHUB_OUTPUT
+            echo "Tag is a prerelease"
+          else
+            echo "prerelease_ok=false" >> $GITHUB_OUTPUT
+            echo "Tag is NOT a prerelease – skipping (prod release / hotfix)"
+          fi
+
+          # 3. Combine both checks
+          if [[ "$branch_ok" == "true" && "$prerelease_ok" == "true" ]]; then
+            echo "should_run=true" >> $GITHUB_OUTPUT
+          else
+            echo "should_run=false" >> $GITHUB_OUTPUT
+          fi
+
+  release-and-jira:
+    needs: check-e2e-tag
+    if: needs.check-e2e-tag.outputs.should_run == 'true'
+    runs-on: self-hosted-k8s
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: 3.11
+
+      - name: Install dependencies
+        run: pip install requests==2.32.4 jira==3.10.5
+
+      - name: Run Jira Release Script
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+          JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
+          JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
+          JIRA_BASE_URL: ${{ vars.JIRA_BASE_URL }}
+          JIRA_PROJECT_KEY: ${{ vars.JIRA_PROJECT_KEY }}
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+        run: python .github/scripts/release_and_jira.py
+
