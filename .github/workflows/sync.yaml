@@ -25,29 +25,14 @@ jobs:
           TAG_NAME="${{ github.ref_name }}"
           TAG_COMMIT=$(git rev-list -n 1 "$TAG_NAME")
 
-          # 1. Check if tag commit is on abrranch-core/vx.x.x-x.x.x release branch
-          if git branch -r --contains "$TAG_COMMIT" | grep -E "origin/branch-core/v[0-9]+\.[0-9]+\.[0-9]+-[0-9]+\.[0-9]+\.[0-9]+"; then
-            echo "branch_ok=true" >> $GITHUB_OUTPUT
-            echo "Tag is on a brranch-core/vx.x.x-x.x.x release branch"
-          else
-            echo "branch_ok=false" >> $GITHUB_OUTPUT
-            echo "Tag is NOT on a GAT/release branch – skipping"
-          fi
-
-          # 2. Check if the tag is a prerelease
-          if [[ "${{ github.event.release.prerelease }}" == "true" ]]; then
-            echo "prerelease_ok=true" >> $GITHUB_OUTPUT
-            echo "Tag is a prerelease"
-          else
-            echo "prerelease_ok=false" >> $GITHUB_OUTPUT
-            echo "Tag is NOT a prerelease – skipping (prod release / hotfix)"
-          fi
-
-          # 3. Combine both checks
-          if [[ "$branch_ok" == "true" && "$prerelease_ok" == "true" ]]; then
+          # One-liner: branch-core match AND prerelease
+          if git branch -r --contains "$TAG_COMMIT" | grep -Eq "origin/branch-core/v[0-9]+\.[0-9]+\.[0-9]+-[0-9]+\.[0-9]+\.[0-9]+" \
+             && [[ "${{ github.event.release.prerelease }}" == "true" ]]; then
             echo "should_run=true" >> $GITHUB_OUTPUT
+            echo "Tag is on a branch-core release branch and is a prerelease"
           else
             echo "should_run=false" >> $GITHUB_OUTPUT
+            echo "Tag did not meet branch or prerelease criteria – skipping"
           fi
 
   release-and-jira:
@@ -79,4 +64,3 @@ jobs:
           JIRA_PROJECT_KEY: ${{ vars.JIRA_PROJECT_KEY }}
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
         run: python .github/scripts/release_and_jira.py
-
