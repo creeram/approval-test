@@ -6,7 +6,7 @@ on:
 
 jobs:
   check-e2e-tag:
-    runs-on: self-hosted-k8s
+    runs-on: ubuntu-latest
     outputs:
       should_run: ${{ steps.check_tag.outputs.should_run }}
     steps:
